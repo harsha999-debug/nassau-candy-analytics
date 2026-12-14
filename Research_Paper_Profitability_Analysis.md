@@ -142,7 +142,7 @@ Aggregation of all 10,194 records reveals marked performance divergence across t
 ### 5.2 4-Quadrant Strategic Portfolio Segmentation
 To convert these empirical measurements into business actions, products are classified into four strategic quadrants using two objective criteria:
 * **Margin Benchmark:** 60.0% (Company baseline: 65.91%).
-* **Sales Volume Benchmark:** Empirical Median Sales ($1,205.75).
+* **Sales Volume Benchmark:** Empirical Median Sales (\$597.50).
 
 ```
                         Gross Margin (%)
@@ -164,7 +164,7 @@ To convert these empirical measurements into business actions, products are clas
   Fun Dip (40.0%)             │   Kazookles (7.69%)  ◄── CRITICAL RISK
                               │
                               └──────────────────────────► Total Sales ($)
-                                       Median Sales ($1,205.75)
+                                       Median Sales (\$597.50)
 ```
 
 1. **Quadrant 1 — Winners (5 SKUs):** All five Wonka Bar chocolate variants reside here. They generate between \$16.5k and \$19.4k gross profit each, maintaining gross margins between 64.92% and 71.35%.
@@ -321,5 +321,5 @@ Executing the recommended interventions will protect core chocolate revenue line
 
 1. **Analytical Dataset:** Nassau Candy Distributor Historical Confectionery Wholesale Log (10,194 records, Jan 2024 – Dec 2025).
 2. **Codebase Implementation:** Python 3.12, Pandas 3.0.6, Plotly 7.1.0, Streamlit 1.65.0.
-3. **Repository Architecture:** Hosted locally at `Nassau Candy Distributor project/`.
+3. **Repository Architecture:** Deployed on GitHub (`https://github.com/harsha999-debug/nassau-candy-analytics`) and live at `https://candy-margin-analytics.streamlit.app`.
 4. **Author Statement:** This study was authored by Harsha Vardhan as part of the Unified Mentor Machine Learning Fellowship capstone submission. All data transformations, metrics, visualizations, and documentation reflect original analytical work.

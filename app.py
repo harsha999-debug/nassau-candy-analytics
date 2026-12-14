@@ -49,7 +49,11 @@ st.markdown("""
         background: #FFFFFF;
         border: 1px solid #E2E8F0;
         border-radius: 10px;
-        padding: 16px 18px;
+        padding: 14px 16px;
+        height: 118px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
         box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
@@ -57,23 +61,30 @@ st.markdown("""
         box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.08);
     }
     .metric-title {
-        font-size: 0.75rem;
+        font-size: 0.66rem;
         font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.02em;
         color: #64748B;
         margin-bottom: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     .metric-number {
-        font-size: 1.7rem;
+        font-size: clamp(1.1rem, 1.4vw, 1.5rem);
         font-weight: 700;
         color: #0F172A;
         line-height: 1.2;
+        white-space: nowrap;
     }
     .metric-caption {
-        font-size: 0.78rem;
+        font-size: 0.72rem;
         color: #94A3B8;
         margin-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     
     /* Alert & Recommendation Cards (Clean HTML, No raw Markdown) */
@@ -153,20 +164,23 @@ st.sidebar.markdown("### 🍬 Nassau Candy Analytics")
 st.sidebar.caption("Executive Decision Support System")
 st.sidebar.markdown("---")
 
-# Quick Reset Mechanism
-if st.sidebar.button("🔄 Reset All Filters", use_container_width=True):
-    st.session_state.clear()
-    st.rerun()
-
 st.sidebar.markdown("#### 📅 1. Order Timeline")
 min_date = df_raw['Order Date'].min().date()
 max_date = df_raw['Order Date'].max().date()
+all_divisions = sorted(df_raw['Division'].unique().tolist())
+
+def _reset_all_filters():
+    st.session_state["filter_date_range"] = (min_date, max_date)
+    st.session_state["filter_divisions"] = list(all_divisions)
+    st.session_state["filter_margin_threshold"] = 60.0
+    st.session_state["filter_search_query"] = ""
 
 date_range = st.sidebar.date_input(
     "Date Range",
     value=(min_date, max_date),
     min_value=min_date,
     max_value=max_date,
+    key="filter_date_range",
     label_visibility="collapsed"
 )
 
@@ -176,11 +190,11 @@ else:
     start_date, end_date = min_date, max_date
 
 st.sidebar.markdown("#### 🏢 2. Product Divisions")
-all_divisions = sorted(df_raw['Division'].unique().tolist())
 selected_divisions = st.sidebar.multiselect(
     "Select Divisions",
     options=all_divisions,
     default=all_divisions,
+    key="filter_divisions",
     label_visibility="collapsed"
 )
 
@@ -191,6 +205,7 @@ margin_threshold = st.sidebar.slider(
     max_value=90.0,
     value=60.0,
     step=2.5,
+    key="filter_margin_threshold",
     help="Target gross margin percentage. Used to classify Winners vs Volume Traps and trigger margin-risk alerts."
 )
 
@@ -198,8 +213,11 @@ st.sidebar.markdown("#### 🔍 4. Product SKU Search")
 search_query = st.sidebar.text_input(
     "Search Candy Product",
     placeholder="Type product name...",
+    key="filter_search_query",
     label_visibility="collapsed"
 ).strip().lower()
+
+st.sidebar.button("🔄 Reset All Filters", on_click=_reset_all_filters, use_container_width=True)
 
 # Apply Filters Strictly
 filtered_df = df_raw[
@@ -209,7 +227,7 @@ filtered_df = df_raw[
 ]
 
 if search_query:
-    filtered_df = filtered_df[filtered_df['Product Name'].str.lower().str.contains(search_query)]
+    filtered_df = filtered_df[filtered_df['Product Name'].str.lower().str.contains(search_query, regex=False)]
 
 st.sidebar.markdown("---")
 st.sidebar.caption(f"Active Filter Records: **{len(filtered_df):,}** / {len(df_raw):,}")
@@ -461,6 +479,10 @@ with tab1:
             hovertemplate='<b>%{label}</b><br>Gross Profit: $%{value:,.2f}<br>Share: %{percent}<extra></extra>'
         )
         fig_donut.update_layout(
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF",
             margin=dict(t=10, b=10, l=10, r=10),
             showlegend=False,
             height=380
@@ -473,8 +495,8 @@ with tab1:
     st.markdown("---")
     st.markdown("### 4-Quadrant Strategic Product Portfolio Matrix")
     st.caption(
-        f"Plots actual **Gross Margin (%)** vs. actual **Total Sales ($)** for all {len(prod_summary)} active products. "
-        f"Quadrants are split by **Margin Benchmark ({margin_threshold:.1f}%)** on Y-axis and **Median Sales (${sales_benchmark:,.2f})** on X-axis."
+        f"Plots actual **Gross Margin (%)** vs. actual **Total Sales (\\$)** for all {len(prod_summary)} active products. "
+        f"Quadrants are split by **Margin Benchmark ({margin_threshold:.1f}%)** on Y-axis and **Median Sales (\\${sales_benchmark:,.2f})** on X-axis."
     )
 
     # Scale Toggle for Enhanced Usability (Allows inspecting low-volume SKUs without clustering)
@@ -489,22 +511,10 @@ with tab1:
     is_log = "Logarithmic" in x_scale_choice
 
     # Calculate bubble sizing: ensure min 10px so small volume SKUs (e.g. 8 units) are distinctly visible
-    # We apply sqrt transformation for marker sizing to avoid sub-pixel rendering
     min_units = max(1, prod_summary['units'].min())
     max_units = max(min_units + 1, prod_summary['units'].max())
     norm_sizes = 10 + 26 * ((np.sqrt(prod_summary['units']) - np.sqrt(min_units)) / (np.sqrt(max_units) - np.sqrt(min_units) + 1e-6))
     prod_summary['display_size'] = norm_sizes
-
-    # Prepare custom hover data cleanly
-    hover_matrix = np.stack((
-        prod_summary['Product Name'],
-        prod_summary['Division'],
-        prod_summary['Factory'],
-        prod_summary['profit'],
-        prod_summary['units'],
-        prod_summary['profit_per_unit'],
-        prod_summary['quadrant']
-    ), axis=-1)
 
     color_quad_map = {
         "Winners (High Sales & High Margin)": "#10B981",
@@ -513,89 +523,156 @@ with tab1:
         "Rationalization Candidates (Low Sales & Low Margin)": "#EF4444"
     }
 
-    fig_matrix = px.scatter(
-        prod_summary,
-        x='sales',
-        y='gross_margin_pct',
-        color='quadrant',
-        text='Product Name',
-        color_discrete_map=color_quad_map,
-        labels={'sales': 'Total Sales Revenue ($)', 'gross_margin_pct': 'Gross Margin (%)'}
-    )
+    # Assign collision-free text positions per point dynamically
+    prod_summary = prod_summary.sort_values(['gross_margin_pct', 'sales'], ascending=[False, False]).copy()
+    max_active_sales = prod_summary['sales'].max()
+    right_cluster_positions = ["top left", "top center", "middle left", "top left", "middle left"]
+    text_pos_map = {}
+    right_idx = 0
+    seen_margins = {}
+    for idx, row in prod_summary.iterrows():
+        m_val = round(float(row['gross_margin_pct']), 2)
+        seen_count = seen_margins.get(m_val, 0)
+        seen_margins[m_val] = seen_count + 1
+        if row['sales'] >= max_active_sales * 0.60:
+            text_pos_map[idx] = right_cluster_positions[right_idx % len(right_cluster_positions)]
+            right_idx += 1
+        elif is_log or row['sales'] > sales_benchmark:
+            text_pos_map[idx] = "top center" if seen_count % 2 == 0 else "bottom center"
+        else:
+            if m_val == 60.0:
+                text_pos_map[idx] = "top right"
+            elif seen_count > 0:
+                text_pos_map[idx] = "bottom right"
+            else:
+                text_pos_map[idx] = "top right" if len(seen_margins) % 2 == 1 else "middle right"
+    prod_summary['text_pos'] = prod_summary.index.map(text_pos_map)
+    prod_summary = prod_summary.sort_values('profit', ascending=False).reset_index(drop=True)
 
-    fig_matrix.update_traces(
-        marker=dict(
-            size=prod_summary['display_size'],
-            line=dict(width=1.5, color='#1E293B'),
-            opacity=0.9
-        ),
-        textposition="top center",
-        textfont=dict(size=9.5, color='#334155'),
-        customdata=hover_matrix,
-        hovertemplate=(
-            "<b>%{customdata[0]}</b><br>"
-            "Division: %{customdata[1]} | Factory: %{customdata[2]}<br>"
-            "Total Sales: $%{x:,.2f}<br>"
-            "Gross Margin: %{y:.2f}%<br>"
-            "Gross Profit: $%{customdata[3]:,.2f}<br>"
-            "Units Sold: %{customdata[4]:,}<br>"
-            "Profit per Unit: $%{customdata[5]:.2f}<br>"
-            "Quadrant: <b>%{customdata[6]}</b>"
-            "<extra></extra>"
-        )
-    )
+    # Build one go.Scatter trace per quadrant so customdata and marker sizes always match their exact rows
+    fig_matrix = go.Figure()
+    for quad_name, quad_color in color_quad_map.items():
+        q_df = prod_summary[prod_summary['quadrant'] == quad_name]
+        if q_df.empty:
+            continue
+        q_customdata = np.stack((
+            q_df['Product Name'],
+            q_df['Division'],
+            q_df['Factory'],
+            q_df['profit'],
+            q_df['units'],
+            q_df['profit_per_unit'],
+            q_df['quadrant'],
+            q_df['gross_margin_pct']
+        ), axis=-1)
+        fig_matrix.add_trace(go.Scatter(
+            x=q_df['sales'],
+            y=q_df['gross_margin_pct'],
+            mode='markers+text',
+            name=quad_name,
+            text=q_df['Product Name'],
+            textposition=q_df['text_pos'].tolist(),
+            textfont=dict(size=9.5, color='#1E293B'),
+            marker=dict(
+                size=q_df['display_size'].tolist(),
+                color=quad_color,
+                line=dict(width=1.5, color='#1E293B'),
+                opacity=0.9
+            ),
+            customdata=q_customdata,
+            hovertemplate=(
+                "<b>%{customdata[0]}</b><br>"
+                "Division: %{customdata[1]} | Factory: %{customdata[2]}<br>"
+                "Total Sales: $%{x:,.2f}<br>"
+                "Gross Margin: %{y:.2f}%<br>"
+                "Gross Profit: $%{customdata[3]:,.2f}<br>"
+                "Units Sold: %{customdata[4]:,}<br>"
+                "Profit per Unit: $%{customdata[5]:.2f}<br>"
+                "Quadrant: <b>%{customdata[6]}</b>"
+                "<extra></extra>"
+            )
+        ))
 
-    # Reference Threshold Lines
+    # Reference Threshold Lines (log-safe annotation coordinates in clear plot space)
     fig_matrix.add_hline(
         y=margin_threshold,
         line_dash="dash",
-        line_color="#64748B",
-        annotation_text=f"Margin Target: {margin_threshold:.1f}%",
-        annotation_position="bottom right"
+        line_color="#64748B"
     )
-    fig_matrix.add_vline(
-        x=sales_benchmark,
-        line_dash="dash",
-        line_color="#64748B",
-        annotation_text=f"Median Sales: ${sales_benchmark:,.0f}",
-        annotation_position="top left"
+    fig_matrix.add_annotation(
+        xref="paper",
+        x=0.99,
+        xanchor="right",
+        y=margin_threshold,
+        yanchor="top",
+        yshift=-4,
+        text=f"Margin Target: {margin_threshold:.1f}%",
+        showarrow=False,
+        font=dict(size=11, color="#334155")
+    )
+    fig_matrix.add_shape(
+        type="line",
+        x0=sales_benchmark,
+        x1=sales_benchmark,
+        y0=0,
+        y1=1,
+        yref="paper",
+        line=dict(color="#64748B", dash="dash")
+    )
+    fig_matrix.add_annotation(
+        x=np.log10(sales_benchmark) if (is_log and sales_benchmark > 0) else sales_benchmark,
+        y=0.98,
+        yref="paper",
+        yanchor="top",
+        xanchor="left",
+        xshift=6,
+        text=f"Median Sales: ${sales_benchmark:,.0f}",
+        showarrow=False,
+        font=dict(size=11, color="#334155")
     )
 
-    # Auto-Padded Axis Ranges to ensure NO points are cut off
-    max_sales_val = prod_summary['sales'].max() * 1.12
-    min_sales_val = max(1.0, prod_summary['sales'].min() * 0.7)
-    max_margin_val = min(105.0, max(85.0, prod_summary['gross_margin_pct'].max() + 8.0))
-    min_margin_val = max(-2.0, prod_summary['gross_margin_pct'].min() - 8.0)
+    # Auto-Padded Axis Ranges to ensure NO points or labels are cut off
+    max_sales_val = prod_summary['sales'].max() * (2.6 if is_log else 1.15)
+    min_sales_val = max(1.0, prod_summary['sales'].min() * 0.55)
+    max_margin_val = min(105.0, max(88.0, prod_summary['gross_margin_pct'].max() + 10.0))
+    min_margin_val = max(-4.0, prod_summary['gross_margin_pct'].min() - 10.0)
 
     fig_matrix.update_layout(
+        template="plotly_white",
+        font=dict(color="#1E293B"),
         title=dict(
             text="Strategic Product Matrix: Gross Margin (%) vs. Total Sales ($)",
             font=dict(size=15, color='#0F172A')
         ),
         xaxis=dict(
-            title="Total Sales Revenue ($)",
+            title=dict(text="Total Sales Revenue ($)", font=dict(color="#1E293B")),
             type="log" if is_log else "linear",
-            range=[np.log10(min_sales_val), np.log10(max_sales_val)] if is_log else [0, max_sales_val],
+            range=[np.log10(min_sales_val), np.log10(max_sales_val)] if is_log else [-max_sales_val * 0.03, max_sales_val],
             tickformat="$,.0f",
-            gridcolor="#F1F5F9"
+            tickfont=dict(color="#334155"),
+            gridcolor="#E2E8F0",
+            zerolinecolor="#CBD5E1"
         ),
         yaxis=dict(
-            title="Gross Margin (%)",
+            title=dict(text="Gross Margin (%)", font=dict(color="#1E293B")),
             range=[min_margin_val, max_margin_val],
             tickformat=".0f",
             ticksuffix="%",
-            gridcolor="#F1F5F9"
+            tickfont=dict(color="#334155"),
+            gridcolor="#E2E8F0",
+            zerolinecolor="#CBD5E1"
         ),
         legend=dict(
-            title=dict(text="Strategic Quadrant"),
+            title=dict(text="Strategic Quadrant", font=dict(color="#0F172A")),
+            font=dict(color="#1E293B"),
             orientation="h",
-            yanchor="bottom",
-            y=-0.28,
+            yanchor="top",
+            y=-0.18,
             xanchor="center",
             x=0.5
         ),
-        margin=dict(t=50, b=90, l=40, r=40),
-        height=540,
+        margin=dict(t=55, b=105, l=65, r=35),
+        height=570,
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF"
     )
@@ -667,13 +744,17 @@ with tab2:
             )
         ])
         fig_div_bars.update_layout(
+            template="plotly_white",
+            font=dict(color="#1E293B"),
             barmode='group',
-            title="Revenue, Cost & Profit Comparison by Division",
-            yaxis=dict(title="Amount ($)", tickformat="$,.0f"),
-            legend=dict(orientation="h", y=1.1, x=0),
-            margin=dict(t=50, b=30, l=40, r=20),
-            height=400,
-            plot_bgcolor="#FFFFFF"
+            title=dict(text="Revenue, Cost & Profit Comparison by Division", font=dict(color="#0F172A")),
+            xaxis=dict(tickfont=dict(color="#334155")),
+            yaxis=dict(title=dict(text="Amount ($)", font=dict(color="#1E293B")), tickformat="$,.0f", tickfont=dict(color="#334155"), gridcolor="#E2E8F0"),
+            legend=dict(orientation="h", y=1.10, x=0, font=dict(color="#1E293B")),
+            margin=dict(t=80, b=35, l=50, r=20),
+            height=410,
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF"
         )
         st.plotly_chart(fig_div_bars, use_container_width=True)
 
@@ -689,17 +770,32 @@ with tab2:
             labels={'efficiency_index': 'Efficiency Ratio'},
             text='efficiency_index'
         )
-        fig_eff.add_hline(y=1.0, line_dash="dash", line_color="#EF4444", annotation_text="Parity (1.0)")
+        fig_eff.add_hline(y=1.0, line_dash="dash", line_color="#EF4444")
+        fig_eff.add_annotation(
+            xref="paper",
+            x=1.01,
+            xanchor="left",
+            y=1.0,
+            text="Parity (1.0)",
+            showarrow=False,
+            font=dict(size=10.5, color="#EF4444")
+        )
         fig_eff.update_traces(
             texttemplate='%{text:.2f}x',
             textposition='outside',
+            textfont=dict(color="#1E293B"),
             hovertemplate='Division: %{x}<br>Efficiency Ratio: %{y:.2f}x<extra></extra>'
         )
         fig_eff.update_layout(
-            yaxis=dict(title="Efficiency Ratio", range=[0, max(1.5, div_summary['efficiency_index'].max() * 1.25)]),
-            margin=dict(t=50, b=30, l=30, r=20),
-            height=400,
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            title=dict(font=dict(color="#0F172A")),
+            xaxis=dict(tickfont=dict(color="#334155"), title=dict(font=dict(color="#1E293B"))),
+            yaxis=dict(title=dict(text="Efficiency Ratio", font=dict(color="#1E293B")), tickfont=dict(color="#334155"), range=[0, max(1.5, div_summary['efficiency_index'].max() * 1.25)], gridcolor="#E2E8F0"),
+            margin=dict(t=80, b=35, l=45, r=75),
+            height=410,
             plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF",
             coloraxis_showscale=False
         )
         st.plotly_chart(fig_eff, use_container_width=True)
@@ -732,57 +828,74 @@ with tab3:
     col_c1, col_c2 = st.columns([3, 2])
 
     with col_c1:
-        # Scatter: Cost vs Sales with Breakeven Diagonal Line
-        fig_cost_scatter = px.scatter(
-            prod_summary,
-            x='cost',
-            y='sales',
-            size='units',
-            color='quadrant',
-            color_discrete_map=color_quad_map,
-            labels={'cost': 'Total Manufacturing Cost ($)', 'sales': 'Total Sales Revenue ($)'}
-        )
-        
+        # Scatter: Cost vs Sales with Breakeven Diagonal Line (Per-quadrant traces for exact hover & sizes)
+        fig_cost_scatter = go.Figure()
+        for quad_name, quad_color in color_quad_map.items():
+            q_df = prod_summary[prod_summary['quadrant'] == quad_name]
+            if q_df.empty:
+                continue
+            q_customdata = np.stack((
+                q_df['Product Name'],
+                q_df['Division'],
+                q_df['Factory'],
+                q_df['profit'],
+                q_df['units'],
+                q_df['gross_margin_pct'],
+                q_df['quadrant']
+            ), axis=-1)
+            fig_cost_scatter.add_trace(go.Scatter(
+                x=q_df['cost'],
+                y=q_df['sales'],
+                mode='markers',
+                name=quad_name,
+                marker=dict(
+                    size=q_df['display_size'].tolist(),
+                    color=quad_color,
+                    line=dict(width=1.2, color='#0F172A'),
+                    opacity=0.9
+                ),
+                customdata=q_customdata,
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    "Division: %{customdata[1]} | Factory: %{customdata[2]}<br>"
+                    "Sales: $%{y:,.2f}<br>"
+                    "Cost: $%{x:,.2f}<br>"
+                    "Gross Profit: $%{customdata[3]:,.2f}<br>"
+                    "Gross Margin: %{customdata[5]:.2f}%<br>"
+                    "Units: %{customdata[4]:,}"
+                    "<extra></extra>"
+                )
+            ))
+
         # 1:1 Breakeven Line (Sales = Cost -> 0% Margin)
         max_cost_val = max(prod_summary['sales'].max(), prod_summary['cost'].max()) * 1.05
         fig_cost_scatter.add_shape(
             type="line", x0=0, y0=0, x1=max_cost_val, y1=max_cost_val,
-            line=dict(color="#CBD5E1", dash="dot", width=1.5)
+            line=dict(color="#94A3B8", dash="dot", width=1.5)
         )
         fig_cost_scatter.add_annotation(
-            x=max_cost_val * 0.85, y=max_cost_val * 0.85,
+            x=max_cost_val * 0.80, y=max_cost_val * 0.80,
             text="Breakeven (0% Margin)", showarrow=False,
-            font=dict(size=10, color="#94A3B8")
+            font=dict(size=10, color="#64748B")
         )
 
-        fig_cost_scatter.update_traces(
-            marker=dict(size=prod_summary['display_size'], line=dict(width=1, color='#0F172A')),
-            customdata=hover_matrix,
-            hovertemplate=(
-                "<b>%{customdata[0]}</b><br>"
-                "Division: %{customdata[1]} | Factory: %{customdata[2]}<br>"
-                "Sales: $%{y:,.2f}<br>"
-                "Cost: $%{x:,.2f}<br>"
-                "Gross Margin: %{customdata[5]}%<br>"
-                "Units: %{customdata[4]:,}"
-                "<extra></extra>"
-            )
-        )
         fig_cost_scatter.update_layout(
-            title="Manufacturing Cost vs. Sales Revenue ($)",
-            xaxis=dict(title="Manufacturing Cost ($)", tickformat="$,.0f", gridcolor="#F1F5F9"),
-            yaxis=dict(title="Sales Revenue ($)", tickformat="$,.0f", gridcolor="#F1F5F9"),
-            legend=dict(orientation="h", y=-0.22, x=0.5, xanchor="center"),
-            margin=dict(t=40, b=60, l=40, r=20),
-            height=460,
-            plot_bgcolor="#FFFFFF"
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            title=dict(text="Manufacturing Cost vs. Sales Revenue ($)", font=dict(color="#0F172A")),
+            xaxis=dict(title=dict(text="Manufacturing Cost ($)", font=dict(color="#1E293B")), tickformat="$,.0f", tickfont=dict(color="#334155"), gridcolor="#E2E8F0"),
+            yaxis=dict(title=dict(text="Sales Revenue ($)", font=dict(color="#1E293B")), tickformat="$,.0f", tickfont=dict(color="#334155"), gridcolor="#E2E8F0"),
+            legend=dict(orientation="h", y=-0.22, x=0.5, xanchor="center", font=dict(color="#1E293B")),
+            margin=dict(t=45, b=85, l=55, r=20),
+            height=480,
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF"
         )
         st.plotly_chart(fig_cost_scatter, use_container_width=True)
 
     with col_c2:
-        # Unit Price vs. Unit Cost (Horizontal Bar Chart)
-        # Sort by unit margin descending
-        top_unit_df = prod_summary.sort_values('unit_price', ascending=False).head(10).copy()
+        # Unit Price vs. Unit Cost (Horizontal Bar Chart for ALL active SKUs)
+        top_unit_df = prod_summary.sort_values('unit_price', ascending=False).copy()
         fig_unit_comp = go.Figure(data=[
             go.Bar(
                 name='Unit Selling Price ($)',
@@ -802,14 +915,17 @@ with tab3:
             )
         ])
         fig_unit_comp.update_layout(
+            template="plotly_white",
+            font=dict(color="#1E293B"),
             barmode='group',
-            title="Unit Price vs. Unit Cost ($/unit)",
-            xaxis=dict(title="Dollars ($)", tickformat="$,.2f"),
-            yaxis=dict(autorange="reversed"),
-            legend=dict(orientation="h", y=1.1, x=0),
-            margin=dict(t=50, b=30, l=160, r=20),
-            height=460,
-            plot_bgcolor="#FFFFFF"
+            title=dict(text="Unit Price vs. Unit Cost ($/unit)", font=dict(color="#0F172A")),
+            xaxis=dict(title=dict(text="Dollars ($)", font=dict(color="#1E293B")), tickformat="$,.2f", tickfont=dict(color="#334155"), gridcolor="#E2E8F0"),
+            yaxis=dict(autorange="reversed", tickfont=dict(color="#334155")),
+            legend=dict(orientation="h", y=-0.16, yanchor="top", x=0.5, xanchor="center", font=dict(color="#1E293B")),
+            margin=dict(t=55, b=85, l=180, r=20),
+            height=max(520, 32 * len(top_unit_df)),
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF"
         )
         st.plotly_chart(fig_unit_comp, use_container_width=True)
 
@@ -844,11 +960,12 @@ with tab4:
 
     pareto_df = prod_summary.sort_values('profit', ascending=False).reset_index(drop=True)
     pareto_df['cum_profit'] = pareto_df['profit'].cumsum()
-    pareto_df['cum_profit_pct'] = (pareto_df['cum_profit'] / total_profit * 100).round(2)
+    pareto_df['cum_profit_pct'] = (pareto_df['cum_profit'] / total_profit * 100).round(2) if total_profit > 0 else 0.0
     pareto_df['sku_rank'] = pareto_df.index + 1
     pareto_df['sku_pct'] = (pareto_df['sku_rank'] / len(pareto_df) * 100).round(2)
 
-    cutoff_row = pareto_df[pareto_df['cum_profit_pct'] >= 80.0].iloc[0]
+    cutoff_matches = pareto_df[pareto_df['cum_profit_pct'] >= 80.0]
+    cutoff_row = cutoff_matches.iloc[0] if not cutoff_matches.empty else pareto_df.iloc[-1]
     num_skus_80 = int(cutoff_row['sku_rank'])
     pct_skus_80 = float(cutoff_row['sku_pct'])
 
@@ -893,17 +1010,21 @@ with tab4:
         ))
         fig_pareto.add_hline(
             y=80.0, line_dash="dash", line_color="#EF4444", yref="y2",
-            annotation_text="80% Threshold", annotation_position="top left"
+            annotation_text="80% Threshold", annotation_position="top left",
+            annotation_font=dict(color="#EF4444")
         )
         fig_pareto.update_layout(
-            title="Pareto 80/20 Cumulative Gross Profit Concentration",
-            yaxis=dict(title="Gross Profit ($)", tickformat="$,.0f"),
-            yaxis2=dict(title="Cumulative Profit (%)", overlaying="y", side="right", range=[0, 105], ticksuffix="%"),
-            xaxis=dict(tickangle=45, tickfont=dict(size=10)),
-            legend=dict(x=0.02, y=0.98),
-            margin=dict(t=50, b=110, l=30, r=30),
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            title=dict(text="Pareto 80/20 Cumulative Gross Profit Concentration", font=dict(color="#0F172A")),
+            yaxis=dict(title=dict(text="Gross Profit ($)", font=dict(color="#1E293B")), tickformat="$,.0f", tickfont=dict(color="#334155"), gridcolor="#E2E8F0"),
+            yaxis2=dict(title=dict(text="Cumulative Profit (%)", font=dict(color="#1E293B")), overlaying="y", side="right", range=[0, 105], ticksuffix="%", tickfont=dict(color="#334155")),
+            xaxis=dict(tickangle=45, tickfont=dict(size=10, color="#334155")),
+            legend=dict(x=0.02, y=0.98, font=dict(color="#1E293B")),
+            margin=dict(t=50, b=115, l=50, r=50),
             height=460,
-            plot_bgcolor="#FFFFFF"
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF"
         )
         st.plotly_chart(fig_pareto, use_container_width=True)
 
@@ -943,7 +1064,18 @@ with tab5:
             color_continuous_scale='Viridis',
             hover_data={'sales': ':$,.2f', 'profit': ':$,.2f', 'margin_pct': ':.2f%', 'products_made': True}
         )
-        fig_map.update_layout(margin=dict(t=40, b=10, l=10, r=10), height=430)
+        fig_map.update_layout(
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            title=dict(font=dict(color="#0F172A")),
+            coloraxis_colorbar=dict(
+                title=dict(text="Margin (%)", font=dict(color="#1E293B")),
+                tickfont=dict(color="#334155")
+            ),
+            paper_bgcolor="#FFFFFF",
+            margin=dict(t=45, b=10, l=10, r=10),
+            height=430
+        )
         st.plotly_chart(fig_map, use_container_width=True)
 
     with col_f2:
@@ -959,8 +1091,19 @@ with tab5:
             color_continuous_scale='Greens',
             text='profit'
         )
-        fig_fact_bar.update_traces(texttemplate='$%{text:,.0f}', textposition='outside')
-        fig_fact_bar.update_layout(margin=dict(t=40, b=10, l=10, r=10), height=430)
+        fig_fact_bar.update_traces(texttemplate='$%{text:,.0f}', textposition='outside', cliponaxis=False, textfont=dict(color="#1E293B"))
+        fig_fact_bar.update_layout(
+            template="plotly_white",
+            font=dict(color="#1E293B"),
+            title=dict(font=dict(color="#0F172A")),
+            xaxis=dict(title=dict(font=dict(color="#1E293B")), tickfont=dict(color="#334155"), tickformat="$,.0f", gridcolor="#E2E8F0", range=[0, factory_summary['profit'].max() * 1.38]),
+            yaxis=dict(title=dict(font=dict(color="#1E293B")), tickfont=dict(color="#334155")),
+            coloraxis_showscale=False,
+            plot_bgcolor="#FFFFFF",
+            paper_bgcolor="#FFFFFF",
+            margin=dict(t=45, b=30, l=15, r=65),
+            height=430
+        )
         st.plotly_chart(fig_fact_bar, use_container_width=True)
 
     st.markdown("##### 🏭 Facility Operational & Financial Scorecard")
